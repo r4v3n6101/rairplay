@@ -7,7 +7,6 @@ use weak_table::WeakValueHashMap;
 use crate::{
     config::Config,
     crypto::{AesIv128, AesKey128},
-    playback::ChannelHandle,
     streaming::{EventChannel, SharedData},
 };
 
@@ -46,6 +45,6 @@ impl<A, V, K> Drop for ServiceState<A, V, K> {
             .lock()
             .unwrap()
             .drain()
-            .for_each(|(_, chan)| chan.close());
+            .for_each(|(_, chan)| chan.finish());
     }
 }

@@ -29,7 +29,8 @@ pub trait Device: Send + Sync + 'static {
 
 /// Control handle for an active transport channel.
 pub trait ChannelHandle: Send + Sync + 'static {
-    /// Requests the channel to close.
+    /// Requests the channel to close with [`EndReason::Closed`].
+    /// A channel that has already finished keeps its original end reason.
     fn close(&self);
 }
 
@@ -55,10 +56,11 @@ pub trait Stream: Send + Sync + 'static {
 /// Why a playback stream ended.
 #[derive(Debug)]
 pub enum EndReason<E> {
-    /// The transport finished, including a peer EOF, reset, or abort.
+    /// The application finishes a stream from inside, so it couldn't be [`ChannelHandle::close`].
+    /// Rather it may be `TEARDOWN`, or the service cancelled setup for some reason, or channel just ends, etc.
     Finished,
-    /// The receiver closed the channel or cancelled its setup.
-    Cancelled,
+    /// The application called [`ChannelHandle::close`].
+    Closed,
     /// Accepting a media connection or processing the stream failed.
     Transport(io::Error),
     /// [`Stream::on_data`] returned an error.

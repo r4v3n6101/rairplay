@@ -133,12 +133,12 @@ impl AudioBufferedChannel {
                 .await
             };
 
-            let reason = tokio::select! {
+            let res = tokio::select! {
                 biased;
-                () = &channel.shared_data.waker_flag => EndReason::Cancelled,
-                res = task => end_reason(res),
+                () = &channel.shared_data.waker_flag => Ok(()),
+                res = task => res,
             };
-            stream.on_end(reason);
+            stream.on_end(channel.shared_data.end_reason(res));
         });
 
         Ok(Self {
@@ -190,12 +190,12 @@ impl AudioRealtimeChannel {
                 Ok(())
             };
 
-            let reason = tokio::select! {
+            let res = tokio::select! {
                 biased;
-                () = &channel.shared_data.waker_flag => EndReason::Cancelled,
-                res = task => end_reason(res),
+                () = &channel.shared_data.waker_flag => Ok(()),
+                res = task => res,
             };
-            stream.on_end(reason);
+            stream.on_end(channel.shared_data.end_reason(res));
         });
 
         Ok(Self {
@@ -231,12 +231,12 @@ impl VideoChannel {
                 processing::video_processor(tcp_stream, &stream, video_buf_size, encryption).await
             };
 
-            let reason = tokio::select! {
+            let res = tokio::select! {
                 biased;
-                () = &channel.shared_data.waker_flag => EndReason::Cancelled,
-                res = task => end_reason(res),
+                () = &channel.shared_data.waker_flag => Ok(()),
+                res = task => res,
             };
-            stream.on_end(reason);
+            stream.on_end(channel.shared_data.end_reason(res));
         });
 
         Ok(Self { local_addr })
@@ -245,13 +245,13 @@ impl VideoChannel {
 
 impl Drop for EventChannel {
     fn drop(&mut self) {
-        self.waker_flag.set_and_wake();
+        self.waker_flag.finish();
     }
 }
 
 impl ChannelHandle for SharedData {
     fn close(&self) {
-        self.waker_flag.set_and_wake();
+        self.waker_flag.close();
     }
 }
 
@@ -271,19 +271,31 @@ async fn accept_from(
     }
 }
 
-fn end_reason<E>(res: Result<(), EndReason<E>>) -> EndReason<E> {
-    match res {
-        Ok(()) => EndReason::Finished,
-        Err(EndReason::Transport(err))
-            if matches!(
-                err.kind(),
-                io::ErrorKind::UnexpectedEof
-                    | io::ErrorKind::ConnectionAborted
-                    | io::ErrorKind::ConnectionReset
-            ) =>
-        {
-            EndReason::Finished
+impl SharedData {
+    pub fn finish(&self) {
+        self.waker_flag.finish();
+    }
+
+    pub fn end_reason<E>(&self, res: Result<(), EndReason<E>>) -> EndReason<E> {
+        match res {
+            // Finished
+            Ok(()) => {}
+            // Channel closed, i.e. finished
+            Err(EndReason::Transport(err))
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionAborted
+                        | io::ErrorKind::ConnectionReset
+                ) => {}
+            // Something happened
+            Err(reason) => return reason,
         }
-        Err(reason) => reason,
+
+        if self.waker_flag.finish() {
+            EndReason::Finished
+        } else {
+            EndReason::Closed
+        }
     }
 }

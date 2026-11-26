@@ -69,8 +69,8 @@ where
 
     fn on_end(self, reason: EndReason<Self::Error>) {
         match reason {
-            EndReason::Finished => tracing::info!("null stream finished successfully"),
-            EndReason::Cancelled => tracing::info!("null stream cancelled"),
+            EndReason::Finished => tracing::info!("null stream finished"),
+            EndReason::Closed => tracing::info!("null stream closed"),
             EndReason::Transport(err) => {
                 tracing::error!(%err, "null stream finished with an error")
             }

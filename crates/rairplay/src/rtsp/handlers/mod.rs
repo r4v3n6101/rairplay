@@ -22,7 +22,6 @@ use super::{
 use crate::{
     crypto::{AesIv128, ChaCha20Poly1305Key, sha512_two_step},
     playback::{
-        ChannelHandle,
         audio::{AUDIO_FORMATS, AudioDevice, AudioParams},
         video::{VideoDevice, VideoParams},
     },
@@ -121,21 +120,21 @@ pub async fn teardown<A, V, K>(
                 stream_channels
                     .iter()
                     .filter(|((i, _), _)| *i == id)
-                    .for_each(|(_, chan)| chan.close());
+                    .for_each(|(_, chan)| chan.finish());
                 stream_channels.retain(|(i, _), _| *i != id);
                 tracing::info!(%id, "teardown stream");
             } else {
                 stream_channels
                     .iter()
                     .filter(|((_, ty), _)| *ty == req.ty as u32)
-                    .for_each(|(_, chan)| chan.close());
+                    .for_each(|(_, chan)| chan.finish());
                 stream_channels.retain(|(_, ty), _| *ty != req.ty as u32);
                 tracing::info!(type=?req.ty, "teardown stream");
             }
         }
     } else {
         let num = stream_channels.len();
-        stream_channels.iter().for_each(|(_, chan)| chan.close());
+        stream_channels.iter().for_each(|(_, chan)| chan.finish());
         stream_channels.clear();
         tracing::info!(%num, "teardown all streams");
     }
@@ -232,7 +231,7 @@ async fn setup_streams<A: AudioDevice, V: VideoDevice, K>(
             pending
                 .iter()
                 .filter_map(Weak::upgrade)
-                .for_each(|chan| chan.close());
+                .for_each(|chan| chan.finish());
         },
     );
     let mut responses = Vec::with_capacity(requests.len());
