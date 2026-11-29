@@ -47,7 +47,7 @@ pub async fn info<A, V, K>(
     let response = InfoResponse {
         device_id: state.config.mac_addr,
         mac_addr: state.config.mac_addr,
-        features: state.config.features.bits(),
+        features: state.config.advertised_feats().bits(),
         protocol_version: PROTOVERS.to_string(),
         source_version: SRCVERS.to_string(),
 

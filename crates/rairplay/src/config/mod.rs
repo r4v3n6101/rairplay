@@ -22,7 +22,7 @@ mod pin;
 pub struct Config<ADev, VDev, KC> {
     /// MAC address advertised by the receiver.
     pub mac_addr: MacAddr6,
-    /// Feature bits reported during capability discovery.
+    /// Requested feature bits. Use [`Self::advertised_feats`] for capability discovery.
     pub features: Features,
     /// Manufacturer string exposed to clients.
     #[derivative(Default(value = "env!(\"CARGO_PKG_AUTHORS\").to_string()"))]
@@ -47,6 +47,21 @@ pub struct Config<ADev, VDev, KC> {
     pub audio: Audio<ADev>,
     /// Video backend configuration.
     pub video: Video<VDev>,
+}
+
+impl<A, V, K> Config<A, V, K> {
+    pub fn advertised_feats(&self) -> Features {
+        // FIXME : may be something better it could be?
+        let mut features = self.features;
+        features.remove(
+            Features::LegacyPairing | Features::HomeKitPairing | Features::ControlChannelEncrypt,
+        );
+        features.insert(match self.pairing {
+            Pairing::Legacy => Features::LegacyPairing,
+            Pairing::HomeKit => Features::HomeKitPairing | Features::ControlChannelEncrypt,
+        });
+        features
+    }
 }
 
 /// Pairing protocol used by the receiver.

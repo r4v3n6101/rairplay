@@ -85,6 +85,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The null devices are useful for bring-up and protocol testing because they accept streams and discard payloads while still exercising pairing and session setup.
 
+Use `config.advertised_feats().bits()` for the mDNS feature mask so it matches `/info`.
+
 ## Playback Model
 
 `rairplay` does not decode or render media for you. Instead, you implement the playback traits:
