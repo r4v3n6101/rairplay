@@ -17,8 +17,8 @@ pub trait Device: Send + Sync + 'static {
 
     /// Creates a playback stream for a new channel.
     ///
-    /// `id` is the AirPlay stream identifier. `handle` can be used to request
-    /// that the underlying channel be closed.
+    /// `id` identifies the stream within its control connection.
+    /// Use `handle` to request that the underlying channel be closed.
     fn create(
         &self,
         id: u64,
@@ -35,7 +35,7 @@ pub trait ChannelHandle: Send + Sync + 'static {
 }
 
 /// Sink for decrypted stream data.
-pub trait Stream: Send + Sync + 'static {
+pub trait Stream: Send + 'static {
     /// Packet type delivered to this stream.
     type Content;
     /// Error returned if packet delivery fails.
@@ -43,11 +43,11 @@ pub trait Stream: Send + Sync + 'static {
 
     /// Delivers one packet.
     ///
-    /// Runs on the network task and should return promptly.
+    /// Calls run sequentially on the stream's network task and should return promptly.
     /// The backend may queue or drop the packet and return [`Ok(())`](Result::Ok).
     ///
     /// An error ends this stream.
-    fn on_data(&self, content: Self::Content) -> Result<(), Self::Error>;
+    fn on_data(&mut self, content: Self::Content) -> Result<(), Self::Error>;
 
     /// Reports why the channel ended and consumes the stream.
     fn on_end(self, reason: EndReason<Self::Error>);

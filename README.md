@@ -93,7 +93,7 @@ Use `config.advertised_feats().bits()` for the mDNS feature mask so it matches `
 
 - `playback::audio::AudioDevice` creates per-stream audio sinks and exposes volume control
 - `playback::video::VideoDevice` creates per-stream video sinks
-- `playback::Stream` receives decrypted packets through `on_data`. The receiver calls `on_end` once when the stream ends. Returning `Err(error)` from `on_data` ends that stream with `EndReason::Backend(error)`.
+- `playback::Stream` handles packets with `on_data(&mut self, ...)` and receives the termination reason in `on_end`. Returning `Err(error)` from `on_data` ends that stream with `EndReason::Backend(error)`.
   `TEARDOWN` reports `EndReason::Finished`. Only calling `ChannelHandle::close()` reports `EndReason::Closed`.
 
 That design keeps the crate transport- and protocol-focused. It is a good fit if you want to wire AirPlay into an existing media pipeline, custom player, transcoder, or embedded device.

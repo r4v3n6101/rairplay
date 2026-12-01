@@ -116,7 +116,7 @@ impl AudioBufferedChannel {
         tracing::info!(%local_addr, "created new listener");
 
         let handle = Arc::downgrade(&channel.shared_data);
-        let stream = channel.device.create(channel.id, params, handle).await?;
+        let mut stream = channel.device.create(channel.id, params, handle).await?;
         tracing::trace!("new stream opened");
 
         tokio::spawn(async move {
@@ -126,7 +126,7 @@ impl AudioBufferedChannel {
                     .map_err(EndReason::Transport)?;
                 processing::audio_buffered_processor(
                     tcp_stream,
-                    &stream,
+                    &mut stream,
                     audio_buf_size,
                     encryption,
                 )
@@ -169,7 +169,7 @@ impl AudioRealtimeChannel {
         tracing::info!(%local_control_addr, "created new socket");
 
         let handle = Arc::downgrade(&channel.shared_data);
-        let stream = channel.device.create(channel.id, params, handle).await?;
+        let mut stream = channel.device.create(channel.id, params, handle).await?;
         tracing::trace!("new stream opened");
 
         tokio::spawn(async move {
@@ -177,7 +177,7 @@ impl AudioRealtimeChannel {
                 let data = processing::audio_realtime_processor(
                     channel.expected_remote_addr,
                     data_socket,
-                    &stream,
+                    &mut stream,
                     audio_buf_size,
                     encryption,
                 );
@@ -220,7 +220,7 @@ impl VideoChannel {
         tracing::info!(%local_addr, "created new listener");
 
         let handle = Arc::downgrade(&channel.shared_data);
-        let stream = channel.device.create(channel.id, params, handle).await?;
+        let mut stream = channel.device.create(channel.id, params, handle).await?;
         tracing::trace!("new stream opened");
 
         tokio::spawn(async move {
@@ -228,7 +228,8 @@ impl VideoChannel {
                 let tcp_stream = accept_from(&listener, channel.expected_remote_addr)
                     .await
                     .map_err(EndReason::Transport)?;
-                processing::video_processor(tcp_stream, &stream, video_buf_size, encryption).await
+                processing::video_processor(tcp_stream, &mut stream, video_buf_size, encryption)
+                    .await
             };
 
             let res = tokio::select! {

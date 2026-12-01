@@ -80,7 +80,7 @@ pub async fn event_processor(listener: TcpListener) {
 #[tracing::instrument(level = "DEBUG", skip(stream))]
 pub async fn audio_buffered_processor<S: AudioStream>(
     mut tcp_stream: TcpStream,
-    stream: &S,
+    stream: &mut S,
     audio_buf_size: u32,
     encryption: Encryption,
 ) -> Result<(), EndReason<S::Error>> {
@@ -130,7 +130,7 @@ pub async fn audio_buffered_processor<S: AudioStream>(
 pub async fn audio_realtime_processor<S: AudioStream>(
     expected_remote_addr: IpAddr,
     socket: UdpSocket,
-    stream: &S,
+    stream: &mut S,
     audio_buf_size: u32,
     encryption: Encryption,
 ) -> Result<(), EndReason<S::Error>> {
@@ -189,7 +189,7 @@ pub async fn control_processor(_expected_remote_addr: IpAddr, socket: UdpSocket)
 #[tracing::instrument(level = "DEBUG", skip(stream))]
 pub async fn video_processor<S: VideoStream>(
     mut tcp_stream: TcpStream,
-    stream: &S,
+    stream: &mut S,
     video_buf_size: u32,
     encryption: Encryption,
 ) -> Result<(), EndReason<S::Error>> {

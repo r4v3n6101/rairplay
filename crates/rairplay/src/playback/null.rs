@@ -62,7 +62,7 @@ where
     type Content = C;
     type Error = Infallible;
 
-    fn on_data(&self, content: Self::Content) -> Result<(), Self::Error> {
+    fn on_data(&mut self, content: Self::Content) -> Result<(), Self::Error> {
         tracing::trace!(?content, "stream feed with content");
         Ok(())
     }
