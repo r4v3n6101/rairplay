@@ -11,6 +11,7 @@ use bytes::Bytes;
 use http::{header::CONTENT_TYPE, status::StatusCode};
 
 use super::{
+    Connection,
     dto::{
         AudioRequest, Display, InfoResponse, SenderInfo, SetupRequest, SetupResponse,
         StreamRequest, StreamResponse, StreamType, Teardown, TimingPeer, TimingRequest,
@@ -29,7 +30,6 @@ use crate::{
         AudioBufferedChannel, AudioRealtimeChannel, ChannelSetup, EncryptionMaterial, EventChannel,
         SharedData, VideoChannel,
     },
-    transport::Connection,
 };
 
 mod fairplay;
@@ -162,7 +162,7 @@ async fn setup_info<A, V, K>(
     let mut lock = state.event_channel.lock().await;
     let event_channel = match &mut *lock {
         Some(chan) => chan,
-        event_channel @ None => EventChannel::create(conn.bind_addr())
+        event_channel @ None => EventChannel::create(conn.bind_addr)
             .await
             .map(|chan| event_channel.insert(chan))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
@@ -294,7 +294,7 @@ async fn setup_video<A, V: VideoDevice, K>(
 
     let channel = ChannelSetup {
         id,
-        bind_addr: conn.bind_addr(),
+        bind_addr: conn.bind_addr,
         expected_remote_addr: conn.remote_addr.ip(),
         shared_data,
         device: &state.config.video.device,
@@ -417,7 +417,7 @@ fn prepare_audio<'a, A, V, K>(
 
     let channel = ChannelSetup {
         id,
-        bind_addr: conn.bind_addr(),
+        bind_addr: conn.bind_addr,
         expected_remote_addr: conn.remote_addr.ip(),
         shared_data,
         device: &state.config.audio.device,

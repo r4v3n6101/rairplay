@@ -1,5 +1,6 @@
 use std::{
     convert::Infallible,
+    net::{IpAddr, SocketAddr},
     sync::Arc,
     task::{Context, Poll},
 };
@@ -12,20 +13,32 @@ use axum::{
     routing::{any, get, post},
     serve::IncomingStream,
 };
+use derivative::Derivative;
 use futures::{FutureExt, future::BoxFuture};
 use tower::Service;
 use tower_http::propagate_header::PropagateHeaderLayer;
 
 use crate::{
     config::{Config, Keychain},
+    pairing::SharedSessionKey,
     playback::{audio::AudioDevice, video::VideoDevice},
-    transport::DualStackListenerWithRtspRemap,
+    transport::{DualStackListenerWithRtspRemap, ListenerAddr, session_key},
 };
 
 mod dto;
 mod extractor;
 mod handlers;
 mod state;
+
+#[derive(Clone, Derivative)]
+#[derivative(Debug)]
+struct Connection {
+    bind_addr: IpAddr,
+    local_addr: SocketAddr,
+    remote_addr: SocketAddr,
+    #[derivative(Debug = "ignore")]
+    session_key: SharedSessionKey,
+}
 
 /// Explicit type, so it could be stored somewhere
 pub struct ServiceFactory<A, V, K> {
@@ -49,7 +62,20 @@ where
 
     fn call(&mut self, req: IncomingStream<'_, DualStackListenerWithRtspRemap>) -> Self::Future {
         let config = Arc::clone(&self.config);
-        let conn = req.remote_addr().clone();
+        let ListenerAddr::Peer {
+            bind_addr,
+            local_addr,
+            remote_addr,
+        } = *req.remote_addr()
+        else {
+            unreachable!("accept() returns a peer address");
+        };
+        let conn = Connection {
+            bind_addr,
+            local_addr,
+            remote_addr,
+            session_key: session_key(&req),
+        };
         async move {
             let state = Arc::new(state::ServiceState::new(config));
             Ok(Router::new()

@@ -5,7 +5,7 @@ use std::{
     net::{IpAddr, SocketAddr, SocketAddrV4, SocketAddrV6},
 };
 
-use axum::serve::Listener;
+use axum::serve::{IncomingStream, Listener};
 use tokio::{
     io::Result,
     net::{TcpSocket, TcpStream},
@@ -20,6 +20,31 @@ use crate::pairing::{SharedSessionKey, codec::UpgradeableCodec};
 
 mod codec;
 
+pub(crate) fn session_key(
+    req: &IncomingStream<'_, DualStackListenerWithRtspRemap>,
+) -> SharedSessionKey {
+    req.io().get_ref().get_ref().codec().session_key()
+}
+
+/// Addresses reported by the dual-stack listener.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListenerAddr {
+    /// Bound addresses of both listening sockets.
+    Local {
+        ipv4: SocketAddrV4,
+        ipv6: SocketAddrV6,
+    },
+    /// Socket addresses for an accepted connection.
+    Peer {
+        /// Bind IP for the connection's event and media sockets.
+        bind_addr: IpAddr,
+        /// Local address of the accepted socket.
+        local_addr: SocketAddr,
+        /// Remote address of the accepted socket.
+        remote_addr: SocketAddr,
+    },
+}
+
 /// Dual-stack listener used by the receiver service.
 ///
 /// This accepts IPv4 and IPv6 TCP connections on the same port and wraps them
@@ -28,31 +53,6 @@ pub struct DualStackListenerWithRtspRemap {
     listener: DualStackTcpListener,
     bind_addr4: SocketAddrV4,
     bind_addr6: SocketAddrV6,
-}
-
-/// Metadata attached to an accepted connection.
-#[derive(Debug, Clone)]
-pub struct Connection {
-    /// Listener IPv4 bind address.
-    pub bind_addr4: SocketAddrV4,
-    /// Listener IPv6 bind address.
-    pub bind_addr6: SocketAddrV6,
-    /// Socket address accepted on this machine.
-    pub local_addr: SocketAddr,
-    /// Remote peer socket address.
-    pub remote_addr: SocketAddr,
-    /// Shared session key storage used during pairing and upgrades.
-    pub session_key: SharedSessionKey,
-}
-
-impl Connection {
-    /// Returns the local bind IP matching the peer's address family.
-    pub fn bind_addr(&self) -> IpAddr {
-        match self.remote_addr {
-            SocketAddr::V4(_) => IpAddr::V4(*self.bind_addr4.ip()),
-            SocketAddr::V6(_) => IpAddr::V6(*self.bind_addr6.ip()),
-        }
-    }
 }
 
 impl DualStackListenerWithRtspRemap {
@@ -98,7 +98,7 @@ impl Listener for DualStackListenerWithRtspRemap {
             <UpgradeableCodec<codec::Rtsp2Http, codec::Rtsp2Http> as Decoder>::Item,
         >,
     >;
-    type Addr = Connection;
+    type Addr = ListenerAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         loop {
@@ -117,24 +117,28 @@ impl Listener for DualStackListenerWithRtspRemap {
                 }
             };
 
-            let session_key = SharedSessionKey::default();
-            return (
-                SinkWriter::new(StreamReader::new(Framed::new(
-                    stream,
-                    UpgradeableCodec::new(codec::Rtsp2Http, codec::Rtsp2Http, session_key.clone()),
-                ))),
-                Connection {
-                    session_key,
-                    local_addr,
-                    remote_addr,
-                    bind_addr4: self.bind_addr4,
-                    bind_addr6: self.bind_addr6,
-                },
+            let bind_addr = match remote_addr {
+                SocketAddr::V4(_) => IpAddr::V4(*self.bind_addr4.ip()),
+                SocketAddr::V6(_) => IpAddr::V6(*self.bind_addr6.ip()),
+            };
+            let addr = ListenerAddr::Peer {
+                bind_addr,
+                local_addr,
+                remote_addr,
+            };
+            let codec = UpgradeableCodec::new(
+                codec::Rtsp2Http,
+                codec::Rtsp2Http,
+                SharedSessionKey::default(),
             );
+            let io = SinkWriter::new(StreamReader::new(Framed::new(stream, codec)));
+
+            return (io, addr);
         }
     }
 
     fn local_addr(&self) -> Result<Self::Addr> {
-        unreachable!("you shall not pass")
+        let (ipv6, ipv4) = self.listener.local_addr()?;
+        Ok(ListenerAddr::Local { ipv4, ipv6 })
     }
 }

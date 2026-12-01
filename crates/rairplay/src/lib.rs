@@ -29,7 +29,6 @@ where
     V: playback::video::VideoDevice,
 {
     pub fn new(config: Arc<config::Config<A, V, K>>) -> Self {
-        // TODO : verify features and append if neccessary
         Self {
             inner: rtsp::ServiceFactory { config },
         }
@@ -60,7 +59,7 @@ where
         let keychain =
             Yoke::attach_to_cart(Arc::clone(&self.inner.config), |config| &config.keychain)
                 .erase_arc_cart();
-        let session_key = req.remote_addr().session_key.clone();
+        let session_key = transport::session_key(&req);
 
         let fut = self.inner.call(req);
         async move {

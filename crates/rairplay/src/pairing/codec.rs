@@ -28,6 +28,10 @@ impl<E, D> UpgradeableCodec<E, D> {
             decode_buf: BytesMut::new(),
         }
     }
+
+    pub(crate) fn session_key(&self) -> SharedSessionKey {
+        self.session_key.clone()
+    }
 }
 
 impl<E, D> Decoder for UpgradeableCodec<E, D>
