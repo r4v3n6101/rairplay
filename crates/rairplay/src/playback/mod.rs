@@ -17,11 +17,11 @@ pub trait Device: Send + Sync + 'static {
 
     /// Creates a playback stream for a new channel.
     ///
-    /// `id` identifies the stream within its control connection.
+    /// `session_id` is an opaque string shared by all streams on the same control connection.
     /// Use `handle` to request that the underlying channel be closed.
     fn create(
         &self,
-        id: u64,
+        session_id: &str,
         params: Self::Params,
         handle: Weak<dyn ChannelHandle>,
     ) -> impl Future<Output = Result<Self::Stream, Self::Error>> + Send;

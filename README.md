@@ -96,6 +96,8 @@ Use `config.advertised_feats().bits()` for the mDNS feature mask so it matches `
 - `playback::Stream` handles packets with `on_data(&mut self, ...)` and receives the termination reason in `on_end`. Returning `Err(error)` from `on_data` ends that stream with `EndReason::Backend(error)`.
   `TEARDOWN` reports `EndReason::Finished`. Only calling `ChannelHandle::close()` reports `EndReason::Closed`.
 
+`Device::create` receives an opaque `session_id` string shared by all streams on the same RTSP connection.
+
 That design keeps the crate transport- and protocol-focused. It is a good fit if you want to wire AirPlay into an existing media pipeline, custom player, transcoder, or embedded device.
 
 ## Pairing And Keys

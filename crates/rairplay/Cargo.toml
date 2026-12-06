@@ -30,6 +30,7 @@ macaddr = { version = "1", features = ["serde"] }
 bytes = { version = "1", features = ["serde"] }
 bitflags = { version = "2", features = ["serde"] }
 plist = "1"
+uuid = { version = "1", default-features = false, features = ["v4"] }
 
 rand = "0.10"
 sha2 = "0.11.0-rc.4"

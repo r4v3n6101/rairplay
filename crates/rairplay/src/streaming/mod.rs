@@ -55,7 +55,7 @@ pub struct SharedData {
 #[derive(Derivative)]
 #[derivative(Debug)]
 pub struct ChannelSetup<'a, D> {
-    pub id: u64,
+    pub session_id: &'a str,
     pub bind_addr: IpAddr,
     pub expected_remote_addr: IpAddr,
     #[derivative(Debug = "ignore")]
@@ -116,7 +116,10 @@ impl AudioBufferedChannel {
         tracing::info!(%local_addr, "created new listener");
 
         let handle = Arc::downgrade(&channel.shared_data);
-        let mut stream = channel.device.create(channel.id, params, handle).await?;
+        let mut stream = channel
+            .device
+            .create(channel.session_id, params, handle)
+            .await?;
         tracing::trace!("new stream opened");
 
         tokio::spawn(async move {
@@ -169,7 +172,10 @@ impl AudioRealtimeChannel {
         tracing::info!(%local_control_addr, "created new socket");
 
         let handle = Arc::downgrade(&channel.shared_data);
-        let mut stream = channel.device.create(channel.id, params, handle).await?;
+        let mut stream = channel
+            .device
+            .create(channel.session_id, params, handle)
+            .await?;
         tracing::trace!("new stream opened");
 
         tokio::spawn(async move {
@@ -220,7 +226,10 @@ impl VideoChannel {
         tracing::info!(%local_addr, "created new listener");
 
         let handle = Arc::downgrade(&channel.shared_data);
-        let mut stream = channel.device.create(channel.id, params, handle).await?;
+        let mut stream = channel
+            .device
+            .create(channel.session_id, params, handle)
+            .await?;
         tracing::trace!("new stream opened");
 
         tokio::spawn(async move {

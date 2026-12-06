@@ -877,6 +877,7 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
+ "uuid",
  "weak-table",
  "x25519-dalek",
  "yoke",
@@ -1309,6 +1310,15 @@ checksum = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96"
 dependencies = [
  "crypto-common 0.2.2",
  "ctutils",
+]
+
+[[package]]
+name = "uuid"
+version = "1.29.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+dependencies = [
+ "getrandom",
 ]
 
 [[package]]

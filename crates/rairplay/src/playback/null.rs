@@ -28,11 +28,11 @@ where
 
     fn create(
         &self,
-        id: u64,
+        session_id: &str,
         params: Self::Params,
         _: Weak<dyn ChannelHandle>,
     ) -> impl Future<Output = Result<Self::Stream, Self::Error>> + Send {
-        tracing::info!(?params, %id, "created null stream");
+        tracing::info!(?params, %session_id, "created null stream");
         async { Ok(NullStream(PhantomData)) }
     }
 }

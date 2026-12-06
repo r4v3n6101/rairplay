@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex, Weak, atomic::AtomicU64};
 
 use seqlock::SeqLock;
 use tokio::sync::Mutex as AsyncMutex;
+use uuid::Uuid;
 use weak_table::WeakValueHashMap;
 
 use crate::{
@@ -14,6 +15,7 @@ pub type FairplayMsg = [u8; 164];
 
 pub struct ServiceState<ADev, VDev, KC> {
     pub last_stream_id: AtomicU64,
+    pub session_id: String,
     pub fp_last_msg: SeqLock<Option<FairplayMsg>>,
     pub ekey: SeqLock<Option<AesKey128>>,
     pub eiv: SeqLock<Option<AesIv128>>,
@@ -27,6 +29,7 @@ impl<A, V, K> ServiceState<A, V, K> {
     pub fn new(config: Arc<Config<A, V, K>>) -> Self {
         Self {
             last_stream_id: AtomicU64::default(),
+            session_id: Uuid::new_v4().to_string(),
             fp_last_msg: SeqLock::default(),
             ekey: SeqLock::default(),
             eiv: SeqLock::default(),
