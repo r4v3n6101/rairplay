@@ -4,6 +4,8 @@
 
 It is a library crate, not a ready-to-run application. You bring the networking entrypoint, device implementations, persistence strategy, and any media decoding or rendering you need on top.
 
+The workspace also includes a GStreamer receiver element with dynamic H.264, H.265 and AAC-LC source pads. [Build and use `rairplaysrc`](crates/gst-plugin-rairplay/README.md)
+
 ## Current Scope
 
 - RTSP service for AirPlay session control
@@ -23,10 +25,10 @@ From the workspace root, initialize the pinned submodule before building or pack
 
 ```bash
 git submodule update --init -- 3rdparty/shairplay
-cargo test --workspace
+nix develop --command cargo test --workspace
 ```
 
-`nix develop` opens a development shell with the Rust toolchain from `rust-toolchain` and a C compiler.
+`nix develop` provides the pinned Rust toolchain, a C compiler and the GStreamer dependencies for the workspace plugin.
 
 To use an alternative copy of the FairPlay sources, set `FAIRPLAY3_SRC` to its directory.
 
