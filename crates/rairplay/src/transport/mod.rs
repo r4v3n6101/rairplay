@@ -2,13 +2,14 @@
 
 use std::{
     io,
-    net::{IpAddr, SocketAddr, SocketAddrV4, SocketAddrV6},
+    net::{SocketAddr, SocketAddrV4, SocketAddrV6},
 };
 
 use axum::serve::{IncomingStream, Listener};
+use socket2::{Domain, Socket, Type};
 use tokio::{
     io::Result,
-    net::{TcpSocket, TcpStream},
+    net::{TcpSocket, TcpStream, UdpSocket},
 };
 use tokio_dual_stack::{DualStackTcpListener, Tcp as _};
 use tokio_util::{
@@ -36,8 +37,8 @@ pub enum ListenerAddr {
     },
     /// Socket addresses for an accepted connection.
     Peer {
-        /// Bind IP for the connection's event and media sockets.
-        bind_addr: IpAddr,
+        /// Local interfaces for event and media sockets, independent of the RTSP peer.
+        bind_addrs: BindAddrs,
         /// Local address of the accepted socket.
         local_addr: SocketAddr,
         /// Remote address of the accepted socket.
@@ -51,41 +52,79 @@ pub enum ListenerAddr {
 /// in the codec stack expected by the RTSP service.
 pub struct DualStackListenerWithRtspRemap {
     listener: DualStackTcpListener,
-    bind_addr4: SocketAddrV4,
-    bind_addr6: SocketAddrV6,
+    bind_addrs: BindAddrs,
 }
 
 impl DualStackListenerWithRtspRemap {
     /// Binds IPv4 and IPv6 listeners that share the same port.
-    ///
-    /// The IPv6 socket is opened with `IPV6_V6ONLY` enabled so it does not
-    /// consume the IPv4 address space on platforms where dual-stack sockets do
-    /// that by default.
-    pub fn bind(addr4: SocketAddrV4, addr6: SocketAddrV6) -> io::Result<Self> {
-        // Create IPv6 socket with IPV6_V6ONLY=true so it doesn't claim the
-        // IPv4 address space. Linux/Android default IPV6_V6ONLY=0 causes the
-        // subsequent IPv4 bind to fail with EADDRINUSE when both sockets bind
-        // to the same port.
-        let ip6_raw = socket2::Socket::new(
-            socket2::Domain::IPV6,
-            socket2::Type::STREAM,
-            Some(socket2::Protocol::TCP),
-        )?;
-        ip6_raw.set_only_v6(true)?;
-        ip6_raw.set_reuse_address(true)?;
-        ip6_raw.set_nonblocking(true)?;
-        ip6_raw.bind(&SocketAddr::V6(addr6).into())?;
-        let ip6 = TcpSocket::from_std_stream(std::net::TcpStream::from(ip6_raw));
-
-        let ip4 = TcpSocket::new_v4()?;
-        ip4.set_reuseaddr(true)?;
-        ip4.bind(SocketAddr::V4(addr4))?;
-
+    pub fn bind(ipv4: SocketAddrV4, ipv6: SocketAddrV6) -> io::Result<Self> {
+        let mut bind_addrs = BindAddrs { ipv4, ipv6 };
+        let listener = bind_addrs.tcp()?;
+        // Each SETUP gets a new port on the same pair of interfaces.
+        bind_addrs.ipv4.set_port(0);
+        bind_addrs.ipv6.set_port(0);
         Ok(Self {
-            listener: DualStackTcpListener::from_sockets((ip6, 1024), (ip4, 1024))?,
-            bind_addr4: addr4,
-            bind_addr6: addr6,
+            listener,
+            bind_addrs,
         })
+    }
+}
+
+/// Both configured local addresses, including the scope of a link-local IPv6 address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BindAddrs {
+    pub ipv4: SocketAddrV4,
+    pub ipv6: SocketAddrV6,
+}
+
+impl BindAddrs {
+    pub(crate) fn tcp(self) -> io::Result<DualStackTcpListener> {
+        let (v4, v6) = self.sockets(Type::STREAM)?;
+        let v4 = TcpSocket::from_std_stream(v4.into());
+        let v6 = TcpSocket::from_std_stream(v6.into());
+        DualStackTcpListener::from_sockets((v6, 1024), (v4, 1024))
+    }
+
+    pub(crate) fn udp(self) -> io::Result<[UdpSocket; 2]> {
+        let (v4, v6) = self.sockets(Type::DGRAM)?;
+        Ok([
+            UdpSocket::from_std(v4.into())?,
+            UdpSocket::from_std(v6.into())?,
+        ])
+    }
+
+    fn sockets(self, kind: Type) -> io::Result<(Socket, Socket)> {
+        // SETUP reports one port. An ephemeral IPv6 port can already be in use on IPv4.
+        let mut retries = if self.ipv6.port() == 0 && self.ipv4.port() == 0 {
+            8
+        } else {
+            0
+        };
+        loop {
+            let v4 = Socket::new(Domain::IPV4, kind, None)?;
+            let v6 = Socket::new(Domain::IPV6, kind, None)?;
+            v6.set_only_v6(true)?;
+            for socket in [&v4, &v6] {
+                socket.set_nonblocking(true)?;
+                if kind == Type::STREAM {
+                    socket.set_reuse_address(true)?;
+                }
+            }
+            v6.bind(&self.ipv6.into())?;
+            let mut ipv4 = self.ipv4;
+            if ipv4.port() == 0 {
+                let addr = v6
+                    .local_addr()?
+                    .as_socket_ipv6()
+                    .ok_or(io::ErrorKind::AddrNotAvailable)?;
+                ipv4.set_port(addr.port());
+            }
+            match v4.bind(&ipv4.into()) {
+                Ok(()) => return Ok((v4, v6)),
+                Err(err) if err.kind() == io::ErrorKind::AddrInUse && retries > 0 => retries -= 1,
+                Err(err) => return Err(err),
+            }
+        }
     }
 }
 
@@ -117,12 +156,8 @@ impl Listener for DualStackListenerWithRtspRemap {
                 }
             };
 
-            let bind_addr = match remote_addr {
-                SocketAddr::V4(_) => IpAddr::V4(*self.bind_addr4.ip()),
-                SocketAddr::V6(_) => IpAddr::V6(*self.bind_addr6.ip()),
-            };
             let addr = ListenerAddr::Peer {
-                bind_addr,
+                bind_addrs: self.bind_addrs,
                 local_addr,
                 remote_addr,
             };

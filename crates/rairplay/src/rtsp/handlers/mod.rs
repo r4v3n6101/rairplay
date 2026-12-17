@@ -162,8 +162,7 @@ async fn setup_info<A, V, K>(
     let mut lock = state.event_channel.lock().await;
     let event_channel = match &mut *lock {
         Some(chan) => chan,
-        event_channel @ None => EventChannel::create(conn.bind_addr)
-            .await
+        event_channel @ None => EventChannel::create(conn.bind_addrs)
             .map(|chan| event_channel.insert(chan))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
     };
@@ -215,7 +214,7 @@ async fn setup_info<A, V, K>(
 
     Ok(BinaryPlist(SetupResponse::Info {
         timing,
-        event_port: event_channel.local_addr().port(),
+        event_port: event_channel.port,
     }))
 }
 
@@ -294,8 +293,7 @@ async fn setup_video<A, V: VideoDevice, K>(
 
     let channel = ChannelSetup {
         session_id: &state.session_id,
-        bind_addr: conn.bind_addr,
-        expected_remote_addr: conn.remote_addr.ip(),
+        bind_addrs: conn.bind_addrs,
         shared_data,
         device: &state.config.video.device,
     };
@@ -311,7 +309,7 @@ async fn setup_video<A, V: VideoDevice, K>(
         .await
         .map(|chan| StreamResponse::Video {
             id,
-            local_data_port: chan.local_addr.port(),
+            local_data_port: chan.port,
         })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
@@ -337,7 +335,7 @@ async fn setup_buffered_audio<A: AudioDevice, V, K>(
         .await
         .map(|chan| StreamResponse::AudioBuffered {
             id,
-            local_data_port: chan.local_addr.port(),
+            local_data_port: chan.port,
             audio_buffer_size: chan.audio_buf_size,
         })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -364,8 +362,8 @@ async fn setup_realtime_audio<A: AudioDevice, V, K>(
         .await
         .map(|chan| StreamResponse::AudioRealtime {
             id,
-            local_data_port: chan.local_data_addr.port(),
-            local_control_port: chan.local_control_addr.port(),
+            local_data_port: chan.data_port,
+            local_control_port: chan.control_port,
         })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
@@ -417,8 +415,7 @@ fn prepare_audio<'a, A, V, K>(
 
     let channel = ChannelSetup {
         session_id: &state.session_id,
-        bind_addr: conn.bind_addr,
-        expected_remote_addr: conn.remote_addr.ip(),
+        bind_addrs: conn.bind_addrs,
         shared_data,
         device: &state.config.audio.device,
     };

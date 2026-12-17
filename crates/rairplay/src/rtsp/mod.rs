@@ -1,6 +1,6 @@
 use std::{
     convert::Infallible,
-    net::{IpAddr, SocketAddr},
+    net::SocketAddr,
     sync::Arc,
     task::{Context, Poll},
 };
@@ -22,7 +22,7 @@ use crate::{
     config::{Config, Keychain},
     pairing::SharedSessionKey,
     playback::{audio::AudioDevice, video::VideoDevice},
-    transport::{DualStackListenerWithRtspRemap, ListenerAddr, session_key},
+    transport::{BindAddrs, DualStackListenerWithRtspRemap, ListenerAddr, session_key},
 };
 
 mod dto;
@@ -33,9 +33,8 @@ mod state;
 #[derive(Clone, Derivative)]
 #[derivative(Debug)]
 struct Connection {
-    bind_addr: IpAddr,
+    bind_addrs: BindAddrs,
     local_addr: SocketAddr,
-    remote_addr: SocketAddr,
     #[derivative(Debug = "ignore")]
     session_key: SharedSessionKey,
 }
@@ -63,17 +62,16 @@ where
     fn call(&mut self, req: IncomingStream<'_, DualStackListenerWithRtspRemap>) -> Self::Future {
         let config = Arc::clone(&self.config);
         let ListenerAddr::Peer {
-            bind_addr,
+            bind_addrs,
             local_addr,
-            remote_addr,
+            ..
         } = *req.remote_addr()
         else {
             unreachable!("accept() returns a peer address");
         };
         let conn = Connection {
-            bind_addr,
+            bind_addrs,
             local_addr,
-            remote_addr,
             session_key: session_key(&req),
         };
         async move {

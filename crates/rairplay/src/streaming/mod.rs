@@ -1,13 +1,8 @@
-use std::{
-    error::Error,
-    io,
-    net::{IpAddr, SocketAddr},
-    sync::Arc,
-};
+use std::{error::Error, io, sync::Arc};
 
 use derivative::Derivative;
 use futures::TryFutureExt;
-use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio_dual_stack::Tcp as _;
 
 use crate::{
     crypto::{AesIv128, AesKey128, ChaCha20Poly1305Key},
@@ -17,6 +12,7 @@ use crate::{
         audio::{AudioDevice, AudioParams},
         video::{VideoDevice, VideoParams},
     },
+    transport::BindAddrs,
 };
 
 mod processing;
@@ -25,26 +21,26 @@ mod sync;
 #[derive(Derivative)]
 #[derivative(Debug)]
 pub struct EventChannel {
-    local_addr: SocketAddr,
+    pub port: u16,
     #[derivative(Debug = "ignore")]
     waker_flag: Arc<sync::WakerFlag>,
 }
 
 #[derive(Debug)]
 pub struct AudioRealtimeChannel {
-    pub local_data_addr: SocketAddr,
-    pub local_control_addr: SocketAddr,
+    pub data_port: u16,
+    pub control_port: u16,
 }
 
 #[derive(Debug)]
 pub struct AudioBufferedChannel {
-    pub local_addr: SocketAddr,
+    pub port: u16,
     pub audio_buf_size: u32,
 }
 
 #[derive(Debug)]
 pub struct VideoChannel {
-    pub local_addr: SocketAddr,
+    pub port: u16,
 }
 
 #[derive(Default)]
@@ -56,8 +52,7 @@ pub struct SharedData {
 #[derivative(Debug)]
 pub struct ChannelSetup<'a, D> {
     pub session_id: &'a str,
-    pub bind_addr: IpAddr,
-    pub expected_remote_addr: IpAddr,
+    pub bind_addrs: BindAddrs,
     #[derivative(Debug = "ignore")]
     pub shared_data: Arc<SharedData>,
     #[derivative(Debug = "ignore")]
@@ -75,10 +70,10 @@ pub struct EncryptionMaterial {
 
 impl EventChannel {
     #[tracing::instrument(ret, err)]
-    pub async fn create(bind_addr: IpAddr) -> io::Result<Self> {
-        let listener = TcpListener::bind(SocketAddr::new(bind_addr, 0)).await?;
-        let local_addr = listener.local_addr()?;
-        tracing::info!(%local_addr, "created new listener");
+    pub fn create(bind_addrs: BindAddrs) -> io::Result<Self> {
+        let listener = bind_addrs.tcp()?;
+        let port = listener.local_addr()?.0.port();
+        tracing::info!(%port, "created new listener");
 
         let waker_flag = Arc::new(sync::WakerFlag::default());
         let wf = Arc::clone(&waker_flag);
@@ -90,14 +85,7 @@ impl EventChannel {
             tracing::info!("event listener done");
         });
 
-        Ok(EventChannel {
-            local_addr,
-            waker_flag,
-        })
-    }
-
-    pub fn local_addr(&self) -> SocketAddr {
-        self.local_addr
+        Ok(EventChannel { port, waker_flag })
     }
 }
 
@@ -111,9 +99,9 @@ impl AudioBufferedChannel {
     ) -> Result<Self, Box<dyn Error>> {
         let encryption = processing::Encryption::try_from(keys)?;
 
-        let listener = TcpListener::bind(SocketAddr::new(channel.bind_addr, 0)).await?;
-        let local_addr = listener.local_addr()?;
-        tracing::info!(%local_addr, "created new listener");
+        let listener = channel.bind_addrs.tcp()?;
+        let port = listener.local_addr()?.0.port();
+        tracing::info!(%port, "created new listener");
 
         let handle = Arc::downgrade(&channel.shared_data);
         let mut stream = channel
@@ -124,9 +112,7 @@ impl AudioBufferedChannel {
 
         tokio::spawn(async move {
             let task = async {
-                let tcp_stream = accept_from(&listener, channel.expected_remote_addr)
-                    .await
-                    .map_err(EndReason::Transport)?;
+                let (tcp_stream, _) = listener.accept().await.map_err(EndReason::Transport)?;
                 processing::audio_buffered_processor(
                     tcp_stream,
                     &mut stream,
@@ -145,7 +131,7 @@ impl AudioBufferedChannel {
         });
 
         Ok(Self {
-            local_addr,
+            port,
             audio_buf_size,
         })
     }
@@ -161,15 +147,11 @@ impl AudioRealtimeChannel {
     ) -> Result<Self, Box<dyn Error>> {
         let encryption = processing::Encryption::try_from(keys)?;
 
-        let bind_addr = SocketAddr::new(channel.bind_addr, 0);
-        let data_socket = UdpSocket::bind(bind_addr).await?;
-        let control_socket = UdpSocket::bind(bind_addr).await?;
-
-        let local_data_addr = data_socket.local_addr()?;
-        tracing::info!(%local_data_addr, "created new socket");
-
-        let local_control_addr = control_socket.local_addr()?;
-        tracing::info!(%local_control_addr, "created new socket");
+        let data = channel.bind_addrs.udp()?;
+        let control = channel.bind_addrs.udp()?;
+        let data_port = data[0].local_addr()?.port();
+        let control_port = control[0].local_addr()?.port();
+        tracing::info!(%data_port, %control_port, "created new sockets");
 
         let handle = Arc::downgrade(&channel.shared_data);
         let mut stream = channel
@@ -181,15 +163,12 @@ impl AudioRealtimeChannel {
         tokio::spawn(async move {
             let task = async {
                 let data = processing::audio_realtime_processor(
-                    channel.expected_remote_addr,
-                    data_socket,
+                    data,
                     &mut stream,
                     audio_buf_size,
                     encryption,
                 );
-                let control =
-                    processing::control_processor(channel.expected_remote_addr, control_socket)
-                        .map_err(EndReason::Transport);
+                let control = processing::control_processor(control).map_err(EndReason::Transport);
 
                 tokio::try_join!(data, control)?;
 
@@ -205,8 +184,8 @@ impl AudioRealtimeChannel {
         });
 
         Ok(Self {
-            local_data_addr,
-            local_control_addr,
+            data_port,
+            control_port,
         })
     }
 }
@@ -221,9 +200,9 @@ impl VideoChannel {
     ) -> Result<Self, Box<dyn Error>> {
         let encryption = processing::Encryption::try_from(keys)?;
 
-        let listener = TcpListener::bind(SocketAddr::new(channel.bind_addr, 0)).await?;
-        let local_addr = listener.local_addr()?;
-        tracing::info!(%local_addr, "created new listener");
+        let listener = channel.bind_addrs.tcp()?;
+        let port = listener.local_addr()?.0.port();
+        tracing::info!(%port, "created new listener");
 
         let handle = Arc::downgrade(&channel.shared_data);
         let mut stream = channel
@@ -234,9 +213,7 @@ impl VideoChannel {
 
         tokio::spawn(async move {
             let task = async {
-                let tcp_stream = accept_from(&listener, channel.expected_remote_addr)
-                    .await
-                    .map_err(EndReason::Transport)?;
+                let (tcp_stream, _) = listener.accept().await.map_err(EndReason::Transport)?;
                 processing::video_processor(tcp_stream, &mut stream, video_buf_size, encryption)
                     .await
             };
@@ -249,7 +226,7 @@ impl VideoChannel {
             stream.on_end(channel.shared_data.end_reason(res));
         });
 
-        Ok(Self { local_addr })
+        Ok(Self { port })
     }
 }
 
@@ -262,22 +239,6 @@ impl Drop for EventChannel {
 impl ChannelHandle for SharedData {
     fn close(&self) {
         self.waker_flag.close();
-    }
-}
-
-async fn accept_from(
-    listener: &TcpListener,
-    expected_remote_addr: IpAddr,
-) -> io::Result<TcpStream> {
-    loop {
-        match listener.accept().await? {
-            (stream, stream_remote_addr) if stream_remote_addr.ip() == expected_remote_addr => {
-                return Ok(stream);
-            }
-            (_, stream_remote_addr) => {
-                tracing::debug!(%stream_remote_addr, "skip invalid connection");
-            }
-        }
     }
 }
 

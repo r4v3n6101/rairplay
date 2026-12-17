@@ -39,6 +39,10 @@ impl ChachaAudioCipher {
 
 impl AudioCipher for ChachaAudioCipher {
     fn decrypt(&self, packet: &mut BytesMut) -> Result<(), ()> {
+        // RTP header, authentication tag and nonce.
+        if packet.len() < AudioPacket::HEADER_LEN + 16 + 8 {
+            return Err(());
+        }
         let nonce = {
             let mut buf = [0u8; 12];
             let payload_len = packet.len() - 8;
