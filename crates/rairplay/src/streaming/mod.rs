@@ -7,7 +7,7 @@ use std::{
 
 use derivative::Derivative;
 use futures::TryFutureExt;
-use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::net::{TcpListener, UdpSocket};
 
 use crate::{
     crypto::{AesIv128, AesKey128, ChaCha20Poly1305Key},
@@ -57,7 +57,6 @@ pub struct SharedData {
 pub struct ChannelSetup<'a, D> {
     pub session_id: &'a str,
     pub bind_addr: IpAddr,
-    pub expected_remote_addr: IpAddr,
     #[derivative(Debug = "ignore")]
     pub shared_data: Arc<SharedData>,
     #[derivative(Debug = "ignore")]
@@ -124,9 +123,7 @@ impl AudioBufferedChannel {
 
         tokio::spawn(async move {
             let task = async {
-                let tcp_stream = accept_from(&listener, channel.expected_remote_addr)
-                    .await
-                    .map_err(EndReason::Transport)?;
+                let (tcp_stream, _) = listener.accept().await.map_err(EndReason::Transport)?;
                 processing::audio_buffered_processor(
                     tcp_stream,
                     &mut stream,
@@ -181,15 +178,13 @@ impl AudioRealtimeChannel {
         tokio::spawn(async move {
             let task = async {
                 let data = processing::audio_realtime_processor(
-                    channel.expected_remote_addr,
                     data_socket,
                     &mut stream,
                     audio_buf_size,
                     encryption,
                 );
                 let control =
-                    processing::control_processor(channel.expected_remote_addr, control_socket)
-                        .map_err(EndReason::Transport);
+                    processing::control_processor(control_socket).map_err(EndReason::Transport);
 
                 tokio::try_join!(data, control)?;
 
@@ -234,9 +229,7 @@ impl VideoChannel {
 
         tokio::spawn(async move {
             let task = async {
-                let tcp_stream = accept_from(&listener, channel.expected_remote_addr)
-                    .await
-                    .map_err(EndReason::Transport)?;
+                let (tcp_stream, _) = listener.accept().await.map_err(EndReason::Transport)?;
                 processing::video_processor(tcp_stream, &mut stream, video_buf_size, encryption)
                     .await
             };
@@ -262,22 +255,6 @@ impl Drop for EventChannel {
 impl ChannelHandle for SharedData {
     fn close(&self) {
         self.waker_flag.close();
-    }
-}
-
-async fn accept_from(
-    listener: &TcpListener,
-    expected_remote_addr: IpAddr,
-) -> io::Result<TcpStream> {
-    loop {
-        match listener.accept().await? {
-            (stream, stream_remote_addr) if stream_remote_addr.ip() == expected_remote_addr => {
-                return Ok(stream);
-            }
-            (_, stream_remote_addr) => {
-                tracing::debug!(%stream_remote_addr, "skip invalid connection");
-            }
-        }
     }
 }
 

@@ -295,7 +295,6 @@ async fn setup_video<A, V: VideoDevice, K>(
     let channel = ChannelSetup {
         session_id: &state.session_id,
         bind_addr: conn.bind_addr,
-        expected_remote_addr: conn.remote_addr.ip(),
         shared_data,
         device: &state.config.video.device,
     };
@@ -418,7 +417,6 @@ fn prepare_audio<'a, A, V, K>(
     let channel = ChannelSetup {
         session_id: &state.session_id,
         bind_addr: conn.bind_addr,
-        expected_remote_addr: conn.remote_addr.ip(),
         shared_data,
         device: &state.config.audio.device,
     };

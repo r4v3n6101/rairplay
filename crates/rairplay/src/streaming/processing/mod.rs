@@ -1,4 +1,4 @@
-use std::{io, net::IpAddr};
+use std::io;
 
 use bytes::Buf;
 use tokio::{
@@ -7,6 +7,7 @@ use tokio::{
 };
 use tracing::Instrument;
 
+use self::crypto::DecryptionError;
 use super::EncryptionMaterial;
 use crate::{
     crypto::{AesIv128, AesKey128, ChaCha20Poly1305Key},
@@ -20,6 +21,8 @@ use crate::{
 
 mod crypto;
 mod memory;
+
+const AUDIO_TRAILER_LEN: usize = 16 + 8; // Poly1305 tag and nonce
 
 #[derive(Debug)]
 pub enum Encryption {
@@ -67,6 +70,12 @@ impl TryFrom<EncryptionMaterial> for Encryption {
     }
 }
 
+impl<E> From<DecryptionError> for EndReason<E> {
+    fn from(err: DecryptionError) -> Self {
+        Self::Transport(io::Error::new(io::ErrorKind::InvalidData, err))
+    }
+}
+
 #[tracing::instrument(level = "DEBUG")]
 pub async fn event_processor(listener: TcpListener) {
     let mut buf = [0; 16 * 1024];
@@ -84,8 +93,6 @@ pub async fn audio_buffered_processor<S: AudioStream>(
     audio_buf_size: u32,
     encryption: Encryption,
 ) -> Result<(), EndReason<S::Error>> {
-    const TRAILER_LEN: usize = 24;
-
     let mut audio_buf = memory::BytesHunk::new(audio_buf_size as usize);
     let cipher = build_audio_cipher(&encryption);
 
@@ -95,7 +102,7 @@ pub async fn audio_buffered_processor<S: AudioStream>(
             // 2 is pkt_len field size itself
             let pkt_len: usize = pkt_len.saturating_sub(2).into();
 
-            if pkt_len < AudioPacket::HEADER_LEN + TRAILER_LEN {
+            if pkt_len < AudioPacket::HEADER_LEN + AUDIO_TRAILER_LEN {
                 return Err(EndReason::Transport(io::Error::other(
                     "malformed buffered stream",
                 )));
@@ -108,11 +115,7 @@ pub async fn audio_buffered_processor<S: AudioStream>(
                 .map_err(EndReason::Transport)?;
             tracing::trace!(%pkt_len, "packet read");
 
-            if cipher.decrypt(&mut rtp).is_ok() {
-                tracing::trace!("packet decrypted");
-            } else {
-                tracing::warn!("packet decryption failed");
-            }
+            cipher.decrypt(&mut rtp)?;
 
             stream
                 .on_data(AudioPacket { rtp })
@@ -128,7 +131,6 @@ pub async fn audio_buffered_processor<S: AudioStream>(
 
 #[tracing::instrument(level = "DEBUG", skip(stream))]
 pub async fn audio_realtime_processor<S: AudioStream>(
-    expected_remote_addr: IpAddr,
     socket: UdpSocket,
     stream: &mut S,
     audio_buf_size: u32,
@@ -140,36 +142,29 @@ pub async fn audio_realtime_processor<S: AudioStream>(
 
     loop {
         async {
-            let (pkt_len, remote_addr) = socket
-                .recv_from(&mut pkt_buf)
+            let pkt_len = socket
+                .recv(&mut pkt_buf)
                 .await
                 .map_err(EndReason::Transport)?;
-
-            // Filter out unexpected addresses
-            if expected_remote_addr == remote_addr.ip() {
-                if pkt_len < AudioPacket::HEADER_LEN {
-                    tracing::warn!(%pkt_len, "malformed packet");
-                } else {
-                    let mut rtp = audio_buf.allocate_buf(pkt_len);
-                    rtp.copy_from_slice(&pkt_buf[..pkt_len]);
-                    tracing::trace!(%pkt_len, "packet read");
-
-                    if cipher.decrypt(&mut rtp).is_ok() {
-                        tracing::trace!("packet decrypted");
-                    } else {
-                        tracing::warn!("packet decryption failed");
-                    }
-
-                    stream
-                        .on_data(AudioPacket { rtp })
-                        .map_err(EndReason::Backend)?;
-                    tokio::task::consume_budget().await;
-                }
-            } else {
-                tracing::debug!(%remote_addr, "skip invalid connection");
+            if pkt_len < AudioPacket::HEADER_LEN {
+                tracing::debug!(%pkt_len, "malformed packet");
+                return Ok(());
             }
 
-            Ok(())
+            let mut rtp = audio_buf.allocate_buf(pkt_len);
+            rtp.copy_from_slice(&pkt_buf[..pkt_len]);
+            tracing::trace!(%pkt_len, "packet read");
+            if let Err(err) = cipher.decrypt(&mut rtp) {
+                tracing::debug!(%err, "dropping audio packet");
+                return Ok(());
+            }
+
+            stream
+                .on_data(AudioPacket { rtp })
+                .map_err(EndReason::Backend)?;
+            tokio::task::consume_budget().await;
+
+            Ok::<_, EndReason<_>>(())
         }
         .instrument(tracing::debug_span!("packet.realtime"))
         .await?;
@@ -177,12 +172,12 @@ pub async fn audio_realtime_processor<S: AudioStream>(
 }
 
 #[tracing::instrument(level = "DEBUG", err)]
-pub async fn control_processor(_expected_remote_addr: IpAddr, socket: UdpSocket) -> io::Result<()> {
+pub async fn control_processor(socket: UdpSocket) -> io::Result<()> {
     const BUF_SIZE: usize = 16 * 1024;
 
     let mut buf = [0u8; BUF_SIZE];
     loop {
-        let _pkt_len = socket.recv(&mut buf).await?;
+        socket.recv(&mut buf).await?;
     }
 }
 
@@ -236,20 +231,14 @@ pub async fn video_processor<S: VideoStream>(
             };
             tracing::trace!(?kind, %timestamp, unknown=%unknown_field, %payload_len, "packet read");
 
-            // Only payload need to be decrypted
-            // TODO: Other(_) too?
             if matches!(kind, PacketKind::Payload) {
-                if cipher.decrypt(header, &mut pkt.payload).is_ok() {
-                    tracing::trace!("packet decrypted");
-                } else {
-                    tracing::warn!("packet decryption failed");
-                }
+                cipher.decrypt(header, &mut pkt.payload)?;
             }
 
             stream.on_data(pkt).map_err(EndReason::Backend)?;
             tokio::task::consume_budget().await;
 
-            Ok(())
+            Ok::<_, EndReason<_>>(())
         }
         .instrument(tracing::debug_span!("packet.video"))
         .await?;

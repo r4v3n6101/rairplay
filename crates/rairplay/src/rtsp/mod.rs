@@ -35,7 +35,6 @@ mod state;
 struct Connection {
     bind_addr: IpAddr,
     local_addr: SocketAddr,
-    remote_addr: SocketAddr,
     #[derivative(Debug = "ignore")]
     session_key: SharedSessionKey,
 }
@@ -65,7 +64,7 @@ where
         let ListenerAddr::Peer {
             bind_addr,
             local_addr,
-            remote_addr,
+            ..
         } = *req.remote_addr()
         else {
             unreachable!("accept() returns a peer address");
@@ -73,7 +72,6 @@ where
         let conn = Connection {
             bind_addr,
             local_addr,
-            remote_addr,
             session_key: session_key(&req),
         };
         async move {

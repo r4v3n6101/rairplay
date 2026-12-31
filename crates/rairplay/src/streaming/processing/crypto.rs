@@ -1,7 +1,9 @@
 use aes::cipher::{BlockDecryptMut, KeyIvInit as _, StreamCipher as _, block_padding::NoPadding};
 use bytes::BytesMut;
 use chacha20poly1305::{ChaCha20Poly1305, Key, KeyInit as _, Nonce, aead::AeadInOut as _};
+use thiserror::Error;
 
+use super::AUDIO_TRAILER_LEN;
 use crate::{
     crypto::{AesIv128, AesKey128, ChaCha20Poly1305Key, hkdf, sha512_two_step},
     playback::audio::AudioPacket,
@@ -10,8 +12,12 @@ use crate::{
 type AesCbc128 = cbc::Decryptor<aes::Aes128>;
 type AesCtr128BE = ctr::Ctr128BE<aes::Aes128>;
 
+#[derive(Debug, Error)]
+#[error("packet decryption failed")]
+pub struct DecryptionError;
+
 pub trait AudioCipher {
-    fn decrypt(&self, packet: &mut BytesMut) -> Result<(), ()>;
+    fn decrypt(&self, packet: &mut BytesMut) -> Result<(), DecryptionError>;
 }
 
 pub struct ChachaAudioCipher {
@@ -38,7 +44,11 @@ impl ChachaAudioCipher {
 }
 
 impl AudioCipher for ChachaAudioCipher {
-    fn decrypt(&self, packet: &mut BytesMut) -> Result<(), ()> {
+    fn decrypt(&self, packet: &mut BytesMut) -> Result<(), DecryptionError> {
+        if packet.len() < AudioPacket::HEADER_LEN + AUDIO_TRAILER_LEN {
+            return Err(DecryptionError);
+        }
+
         let nonce = {
             let mut buf = [0u8; 12];
             let payload_len = packet.len() - 8;
@@ -51,7 +61,7 @@ impl AudioCipher for ChachaAudioCipher {
 
         self.inner
             .decrypt_in_place(&Nonce::from(nonce), &packet[4..12], &mut payload)
-            .map_err(|_| ())?;
+            .map_err(|_| DecryptionError)?;
 
         packet.unsplit(payload);
 
@@ -72,20 +82,21 @@ impl AesAudioCipher {
 }
 
 impl AudioCipher for AesAudioCipher {
-    fn decrypt(&self, packet: &mut BytesMut) -> Result<(), ()> {
+    fn decrypt(&self, packet: &mut BytesMut) -> Result<(), DecryptionError> {
         let payload = &mut packet[AudioPacket::HEADER_LEN..];
         let encrypted_len = payload.len() - (payload.len() % 16);
-        let _ = self
-            .aescbc
+        self.aescbc
             .clone()
-            .decrypt_padded_mut::<NoPadding>(&mut payload[..encrypted_len]);
+            .decrypt_padded_mut::<NoPadding>(&mut payload[..encrypted_len])
+            .map_err(|_| DecryptionError)?;
 
         Ok(())
     }
 }
 
 pub trait VideoCipher {
-    fn decrypt(&mut self, header: [u8; 128], payload: &mut BytesMut) -> Result<(), ()>;
+    fn decrypt(&mut self, header: [u8; 128], payload: &mut BytesMut)
+    -> Result<(), DecryptionError>;
 }
 
 pub struct AesVideoCipher {
@@ -113,7 +124,7 @@ impl AesVideoCipher {
 }
 
 impl VideoCipher for AesVideoCipher {
-    fn decrypt(&mut self, _: [u8; 128], payload: &mut BytesMut) -> Result<(), ()> {
+    fn decrypt(&mut self, _: [u8; 128], payload: &mut BytesMut) -> Result<(), DecryptionError> {
         let n = self.next_decrypt_count;
 
         // Step 1: Process leftover bytes from the previous call
@@ -163,7 +174,11 @@ impl ChachaVideoCipher {
 }
 
 impl VideoCipher for ChachaVideoCipher {
-    fn decrypt(&mut self, header: [u8; 128], payload: &mut BytesMut) -> Result<(), ()> {
+    fn decrypt(
+        &mut self,
+        header: [u8; 128],
+        payload: &mut BytesMut,
+    ) -> Result<(), DecryptionError> {
         let nonce = {
             let mut buf = [0u8; 12];
             let count = self.count.to_le_bytes();
@@ -174,7 +189,7 @@ impl VideoCipher for ChachaVideoCipher {
 
         self.inner
             .decrypt_in_place(&Nonce::from(nonce), &header, payload)
-            .map_err(|_| ())?;
+            .map_err(|_| DecryptionError)?;
         self.count += 1;
 
         Ok(())
