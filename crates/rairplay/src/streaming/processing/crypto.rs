@@ -3,11 +3,12 @@ use bytes::BytesMut;
 use chacha20poly1305::{ChaCha20Poly1305, Key, KeyInit as _, Nonce, aead::AeadInOut as _};
 use thiserror::Error;
 
-use super::AUDIO_TRAILER_LEN;
 use crate::{
     crypto::{AesIv128, AesKey128, ChaCha20Poly1305Key, hkdf, sha512_two_step},
     playback::audio::AudioPacket,
 };
+
+use super::AUDIO_TRAILER_LEN;
 
 type AesCbc128 = cbc::Decryptor<aes::Aes128>;
 type AesCtr128BE = ctr::Ctr128BE<aes::Aes128>;

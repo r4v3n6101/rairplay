@@ -9,6 +9,8 @@ use bytes::Bytes;
 use http::StatusCode;
 use yoke::{Yoke, erased::ErasedArcCart};
 
+use crate::config::Keychain;
+
 use super::{
     super::{SessionKey, SharedSessionKey},
     dto::{
@@ -18,7 +20,6 @@ use super::{
     extractor::TaggedValue,
     state::ServiceState,
 };
-use crate::config::Keychain;
 
 pub mod setup;
 pub mod verify;

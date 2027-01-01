@@ -7,8 +7,6 @@ use tokio::{
 };
 use tracing::Instrument;
 
-use self::crypto::DecryptionError;
-use super::EncryptionMaterial;
 use crate::{
     crypto::{AesIv128, AesKey128, ChaCha20Poly1305Key},
     pairing::SessionKey,
@@ -18,6 +16,10 @@ use crate::{
         video::{PacketKind, VideoPacket, VideoStream},
     },
 };
+
+use super::EncryptionMaterial;
+
+use self::crypto::DecryptionError;
 
 mod crypto;
 mod memory;

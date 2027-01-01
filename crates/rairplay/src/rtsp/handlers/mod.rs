@@ -10,16 +10,6 @@ use axum::{
 use bytes::Bytes;
 use http::{header::CONTENT_TYPE, status::StatusCode};
 
-use super::{
-    Connection,
-    dto::{
-        AudioRequest, Display, InfoResponse, SenderInfo, SetupRequest, SetupResponse,
-        StreamRequest, StreamResponse, StreamType, Teardown, TimingPeer, TimingRequest,
-        TimingResponse, VideoRequest,
-    },
-    extractor::BinaryPlist,
-    state::ServiceState,
-};
 use crate::{
     crypto::{AesIv128, ChaCha20Poly1305Key, sha512_two_step},
     playback::{
@@ -30,6 +20,17 @@ use crate::{
         AudioBufferedChannel, AudioRealtimeChannel, ChannelSetup, EncryptionMaterial, EventChannel,
         SharedData, VideoChannel,
     },
+};
+
+use super::{
+    Connection,
+    dto::{
+        AudioRequest, Display, InfoResponse, SenderInfo, SetupRequest, SetupResponse,
+        StreamRequest, StreamResponse, StreamType, Teardown, TimingPeer, TimingRequest,
+        TimingResponse, VideoRequest,
+    },
+    extractor::BinaryPlist,
+    state::ServiceState,
 };
 
 mod fairplay;

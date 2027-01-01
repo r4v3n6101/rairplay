@@ -3,8 +3,9 @@ use std::sync::Arc;
 use axum::{Extension, Router, routing::post};
 use yoke::{Yoke, erased::ErasedArcCart};
 
-use super::SharedSessionKey;
 use crate::config::Keychain;
+
+use super::SharedSessionKey;
 
 mod handlers;
 mod state;

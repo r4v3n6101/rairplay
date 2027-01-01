@@ -1,7 +1,8 @@
 use std::sync::Mutex;
 
-use super::handlers::{setup::State as SetupState, verify::State as VerifyState};
 use crate::config::PinCode;
+
+use super::handlers::{setup::State as SetupState, verify::State as VerifyState};
 
 pub struct ServiceState {
     pub setup_state: Mutex<SetupState>,

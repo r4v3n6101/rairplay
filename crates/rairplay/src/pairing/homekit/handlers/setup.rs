@@ -6,8 +6,9 @@ use rand::{Rng, RngExt};
 use sha2::Sha512;
 use srp::{ClientG3072, ServerG3072};
 
-use super::super::dto::ErrorCode;
 use crate::{config::PinCode, crypto::hkdf};
+
+use super::super::dto::ErrorCode;
 
 type SaltArray = [u8; 16];
 type PrivKeyArray = [u8; 64];

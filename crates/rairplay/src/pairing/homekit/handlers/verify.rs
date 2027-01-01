@@ -2,8 +2,9 @@ use chacha20poly1305::{ChaCha20Poly1305, KeyInit, Nonce, aead::AeadInOut};
 use rand::CryptoRng;
 use x25519_dalek::{EphemeralSecret, PublicKey, SharedSecret};
 
-use super::super::dto::ErrorCode;
 use crate::crypto::hkdf;
+
+use super::super::dto::ErrorCode;
 
 enum Inner {
     Init,

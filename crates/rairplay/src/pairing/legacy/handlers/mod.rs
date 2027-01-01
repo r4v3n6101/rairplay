@@ -3,12 +3,13 @@ use std::sync::Arc;
 use axum::{Extension, extract::State, response::IntoResponse};
 use bytes::Bytes;
 use http::StatusCode;
-use inner::{SIGNATURE_LENGTH, X25519_KEY_LEN};
 
 use super::{
     super::{SessionKey, SharedSessionKey},
     state::ServiceState,
 };
+
+use self::inner::{SIGNATURE_LENGTH, X25519_KEY_LEN};
 
 pub mod inner;
 
